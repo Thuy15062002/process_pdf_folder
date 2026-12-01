@@ -11,12 +11,16 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from giai_captcha import co_captcha, da_xac_thuc, giai_neu_co
+
 
 TRANG_TRA_CUU_NGANH_NGHE = "https://dangkykinhdoanh.gov.vn/vn/pages/nganhnghe.aspx"
 O_NHAP_MA_DOANH_NGHIEP = "#ctl00_ctl36_txtSearchTerm_entHD"
 MAY_CHU_KET_QUA = "dichvuthongtin.dkkd.gov.vn"
 DUONG_DAN_KET_QUA = "/inf/default.aspx"
 O_TIM_KIEM_KET_QUA = "#ctl00_FldSearch"
+# Nút "Submit" ngay dưới reCAPTCHA ở trang chi tiết doanh nghiệp (EnterpriseInfo.aspx).
+NUT_SUBMIT_SAU_CAPTCHA = "#ctl00_C_btnSubmit"
 
 
 def ghi_nhat_ky_phan_hoi_http(response: Response) -> None:
@@ -32,8 +36,29 @@ def ghi_nhat_ky_phan_hoi_http(response: Response) -> None:
         )
 
 
+def submit_neu_da_xac_thuc(page: Page) -> bool:
+    """Captcha đã tick xong và trang có nút Submit thì bấm để lấy dữ liệu doanh nghiệp."""
+    nut = page.locator(NUT_SUBMIT_SAU_CAPTCHA)
+    if not (nut.count() and nut.is_visible() and da_xac_thuc(page)):
+        return False
+    print("Đã xác thực captcha, đang bấm Submit để lấy dữ liệu...", flush=True)
+    nut.click(timeout=10_000)
+    page.wait_for_load_state("domcontentloaded", timeout=30_000)
+    print("Đã bấm Submit.", flush=True)
+    return True
+
+
+def giai_captcha_va_submit(page: Page) -> None:
+    """Giải captcha (nếu có) rồi bấm Submit khi đã xác thực."""
+    if co_captcha(page):
+        giai_neu_co(page)
+    submit_neu_da_xac_thuc(page)
+
+
 def doi_trang_ket_qua(context: BrowserContext) -> Page:
     """Đợi trang Dịch vụ thông tin xuất hiện trong tab hiện tại hoặc tab mới."""
+    # Trang chống bot (ô "I'm not a robot") dùng chung URL với trang kết quả,
+    # nên chỉ coi là xong khi đã thấy ô tìm kiếm; gặp captcha thì giải rồi chờ tiếp.
     han_cho = monotonic() + 30
     while monotonic() < han_cho:
         cac_trang = context.pages
@@ -41,14 +66,19 @@ def doi_trang_ket_qua(context: BrowserContext) -> Page:
             raise Error("Các tab của phiên tra cứu đã đóng.")
 
         for page in reversed(cac_trang):
+            if co_captcha(page):
+                giai_neu_co(page)
+                han_cho = max(han_cho, monotonic() + 60)  # chờ trang tải lại sau captcha
+                continue
             url = urlsplit(page.url)
             if (
                 url.hostname == MAY_CHU_KET_QUA
                 and url.path.lower() == DUONG_DAN_KET_QUA
+                and page.locator(O_TIM_KIEM_KET_QUA).count() > 0
             ):
                 return page
 
-        cac_trang[-1].wait_for_timeout(200)
+        cac_trang[-1].wait_for_timeout(500)
 
     raise TimeoutError(
         "Không thấy trang Dịch vụ thông tin mở sau khi gửi mã doanh nghiệp."
@@ -57,7 +87,7 @@ def doi_trang_ket_qua(context: BrowserContext) -> Page:
 
 def chon_goi_y_doanh_nghiep(page: Page, ma_doanh_nghiep: str) -> None:
     """Tìm và chọn đúng doanh nghiệp trong danh sách gợi ý."""
-    page.wait_for_load_state("domcontentloaded", timeout=30_000)
+    giai_neu_co(page)
     o_tim_kiem = page.locator(O_TIM_KIEM_KET_QUA)
     o_tim_kiem.fill("", timeout=15_000)
     o_tim_kiem.press_sequentially(ma_doanh_nghiep, timeout=15_000)
@@ -73,7 +103,23 @@ def chon_goi_y_doanh_nghiep(page: Page, ma_doanh_nghiep: str) -> None:
         f"Đang chờ gợi ý có mã doanh nghiệp {ma_doanh_nghiep}...",
         flush=True,
     )
-    goi_y.click(timeout=20_000)
+    try:
+        goi_y.click(timeout=20_000)
+    except TimeoutError:
+        # Gợi ý có thể bị chặn bởi reCAPTCHA: giải rồi thử lại một lần.
+        if not giai_neu_co(page):
+            raise
+        o_tim_kiem.fill("", timeout=15_000)
+        o_tim_kiem.press_sequentially(ma_doanh_nghiep, timeout=15_000)
+        goi_y.click(timeout=20_000)
+    # Trang chi tiết doanh nghiệp bật reCAPTCHA sau khi chọn gợi ý: chờ nó hiện ra
+    # (tối đa ~10s), giải, rồi bấm Submit để lấy dữ liệu.
+    # Nút Submit có sẵn trong HTML trước khi khung reCAPTCHA tải xong, nên chờ chính khung đó.
+    for _ in range(20):
+        if co_captcha(page):
+            break
+        page.wait_for_timeout(500)
+    giai_captcha_va_submit(page)
     print(
         f"Đã chọn doanh nghiệp có mã {ma_doanh_nghiep}.",
         flush=True,
@@ -83,11 +129,17 @@ def chon_goi_y_doanh_nghiep(page: Page, ma_doanh_nghiep: str) -> None:
 def doi_dong_cua_so_tra_cuu(context: BrowserContext) -> None:
     """Giữ phiên hoạt động cho đến khi người dùng đóng các tab tra cứu."""
     print("Đóng các tab tra cứu để quay lại menu.", flush=True)
+    # Trong lúc chờ vẫn canh captcha: nó có thể hiện ra sau khi luồng tự động
+    # đã xong (trang chi tiết tải chậm) hoặc khi người dùng tự thao tác.
     while context.pages:
         try:
-            context.pages[0].wait_for_event("close", timeout=0)
+            for page in list(context.pages):
+                if not page.is_closed():
+                    giai_captcha_va_submit(page)
+            context.pages[0].wait_for_timeout(1000)
         except Error:
-            break
+            if not context.pages:
+                break
 
 
 def tra_cuu_ma_doanh_nghiep(ma_doanh_nghiep: str) -> bool:
@@ -118,10 +170,12 @@ def tra_cuu_ma_doanh_nghiep(ma_doanh_nghiep: str) -> bool:
                             "Hãy kiểm tra nội dung trên Chrome."
                         )
                     else:
+                        giai_neu_co(page)
                         o_nhap_ma = page.locator(O_NHAP_MA_DOANH_NGHIEP)
                         o_nhap_ma.fill(ma_doanh_nghiep, timeout=15_000)
                         print("Đã điền mã doanh nghiệp. Đang nhấn Enter...", flush=True)
-                        o_nhap_ma.press("Enter", timeout=15_000)
+                        # Không chờ điều hướng: trang đích có thể dừng ở bước captcha.
+                        o_nhap_ma.press("Enter", timeout=15_000, no_wait_after=True)
                         trang_ket_qua = doi_trang_ket_qua(context)
                         chon_goi_y_doanh_nghiep(trang_ket_qua, ma_doanh_nghiep)
                         tra_cuu_thanh_cong = True

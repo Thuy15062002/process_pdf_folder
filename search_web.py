@@ -2,6 +2,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import BrowserContext, Error, sync_playwright
 
+from giai_captcha import co_captcha, giai_neu_co
+
 
 TRANG_TRA_CUU_WHOIS = "https://whois.inet.vn/whois"
 O_NHAP_TEN_MIEN = 'input[type="text"][name="domain"][ng-model="query"]'
@@ -24,11 +26,17 @@ def chuan_hoa_ten_mien(website: str) -> str:
 def doi_dong_cua_so_tra_cuu(context: BrowserContext) -> None:
     """Giữ phiên hoạt động cho đến khi người dùng đóng các tab tra cứu."""
     print("Đóng các tab tra cứu để quay lại menu.", flush=True)
+    # Trong lúc chờ vẫn canh captcha: nó có thể hiện ra sau khi luồng tự động
+    # đã xong (trang chi tiết tải chậm) hoặc khi người dùng tự thao tác.
     while context.pages:
         try:
-            context.pages[0].wait_for_event("close", timeout=0)
+            for page in list(context.pages):
+                if not page.is_closed() and co_captcha(page):
+                    giai_neu_co(page)
+            context.pages[0].wait_for_timeout(1000)
         except Error:
-            break
+            if not context.pages:
+                break
 
 
 def tra_cuu_ten_mien(website: str) -> bool:
@@ -51,9 +59,12 @@ def tra_cuu_ten_mien(website: str) -> bool:
                     if response is not None and response.status >= 400:
                         print(f"Trang WHOIS trả HTTP {response.status}.")
                     else:
+                        giai_neu_co(page)
                         o_nhap_ten_mien = page.locator(O_NHAP_TEN_MIEN)
                         o_nhap_ten_mien.fill(ten_mien, timeout=15_000)
                         o_nhap_ten_mien.press("Enter", timeout=15_000)
+                        page.wait_for_timeout(2000)
+                        giai_neu_co(page)
                         print(
                             f"Đã gửi yêu cầu tra cứu tên miền {ten_mien}.",
                             flush=True,

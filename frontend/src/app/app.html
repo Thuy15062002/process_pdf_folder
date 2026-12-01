@@ -1,0 +1,96 @@
+<header class="thanh-tieu-de">
+  <h1>Xử lý hồ sơ PDF</h1>
+  <span class="ghi-chu">Đọc thông tin hồ sơ và tra cứu doanh nghiệp</span>
+</header>
+
+<main class="noi-dung">
+  <section class="the">
+    <h2>1. Chọn hồ sơ</h2>
+    <span class="nhan">File PDF hoặc thư mục hồ sơ đã chọn</span>
+    <div class="dong-nhap">
+      <div class="duong-dan-chon" [class.trong]="!tenFileDaChon()" aria-live="polite">
+        {{ tenFileDaChon() || 'Chưa chọn file nào' }}
+      </div>
+      <button type="button" class="nut-phu" (click)="inputFile.click()" [disabled]="!!dangXuLy()">Chọn file PDF/RAR...</button>
+      <button type="button" class="nut-phu" (click)="inputThuMuc.click()" [disabled]="!!dangXuLy()">Chọn thư mục...</button>
+    </div>
+    <input
+      #inputFile
+      type="file"
+      accept=".pdf,.rar,application/pdf,application/vnd.rar,application/x-rar-compressed"
+      multiple
+      hidden
+      (change)="chonFile($event)"
+    />
+    <input #inputThuMuc type="file" webkitdirectory hidden (change)="chonFile($event)" />
+    <button type="button" class="nut-chinh" (click)="docHoSo()" [disabled]="!!dangXuLy() || !fileDaChon().length">
+      Đọc hồ sơ (OCR)
+    </button>
+  </section>
+
+  @if (dangXuLy(); as thongBaoDang) {
+    <div class="dang-xu-ly" role="status">
+      <span class="vong-quay" aria-hidden="true"></span>
+      <span>{{ thongBaoDang }}</span>
+    </div>
+  }
+
+  @if (thongBao(); as tb) {
+    <div class="thong-bao" [class.loi]="tb.loai === 'loi'" [class.thanh-cong]="tb.loai === 'thanh-cong'" role="alert">
+      {{ tb.noiDung }}
+    </div>
+  }
+
+  @if (coHoSo()) {
+    <section class="the">
+      <h2>2. Thông tin hồ sơ</h2>
+      <dl class="luoi-thong-tin">
+        <dt>Tên công ty</dt><dd>{{ giaTri(hoSo()!.ten_cong_ty) }}</dd>
+        <dt>Brandname</dt><dd>{{ giaTri(hoSo()!.brandname) }}</dd>
+        <dt>Lĩnh vực</dt><dd>{{ giaTri(hoSo()!.linh_vuc) }}</dd>
+        <dt>Mã doanh nghiệp</dt><dd>{{ giaTri(hoSo()!.ma_cong_ty) }}</dd>
+        <dt>Tên miền</dt><dd>{{ giaTri(hoSo()!.ten_mien) }}</dd>
+        <dt>Trang</dt><dd>{{ giaTri(hoSo()!.trang) }}</dd>
+      </dl>
+
+      @if (coCanhBao()) {
+        <div class="canh-bao">
+          <strong>Cảnh báo</strong>
+          <ul>
+            @for (cb of hoSo()!.canh_bao; track cb) {
+              <li>{{ cb }}</li>
+            }
+          </ul>
+        </div>
+      }
+
+      <details class="json">
+        <summary>Xem dữ liệu JSON đầy đủ</summary>
+        <pre>{{ jsonHoSo() }}</pre>
+      </details>
+    </section>
+
+    <section class="the">
+      <h2>3. Tra cứu</h2>
+      <div class="dong-nut">
+        <button type="button" class="nut-chinh" (click)="traCuuMaDoanhNghiep()" [disabled]="!!dangXuLy()">
+          Tra cứu mã doanh nghiệp
+        </button>
+        <button type="button" class="nut-chinh" (click)="traCuuTenMien()" [disabled]="!!dangXuLy()">
+          Tra cứu tên miền WHOIS
+        </button>
+      </div>
+      <p class="ghi-chu">Tra cứu mở Chrome trên máy này. Đóng cửa sổ Chrome để kết thúc tra cứu.</p>
+    </section>
+  }
+
+  @if (nhatKy().length) {
+    <section class="the">
+      <div class="dong-tieu-de">
+        <h2>Nhật ký</h2>
+        <button type="button" class="nut-phu nho" (click)="nhatKy.set([])">Xóa</button>
+      </div>
+      <pre class="nhat-ky">{{ nhatKy().join('\n') }}</pre>
+    </section>
+  }
+</main>
