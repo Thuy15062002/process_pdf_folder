@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -11,9 +12,11 @@ from pytesseract import Output
 
 
 # Sửa đường dẫn nếu bạn cài Tesseract ở vị trí khác.
-pytesseract.pytesseract.tesseract_cmd = (
-    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-)
+# Trên macOS/Linux, pytesseract tự tìm `tesseract` trong PATH.
+if sys.platform == "win32":
+    pytesseract.pytesseract.tesseract_cmd = (
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    )
 
 
 # ##################################

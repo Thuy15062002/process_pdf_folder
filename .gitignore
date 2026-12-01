@@ -8,3 +8,10 @@ ocr_text.txt
 
 __pycache__/
 *.py[cod]
+# Frontend Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Khoá API (Gemini cho giải captcha)
+.env
